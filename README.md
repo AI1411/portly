@@ -33,3 +33,19 @@ TCP    127.0.0.1:3000  12432  node     2h 14m
 - [ ] 待ち受けアドレス、ポート、PID、プロセス名を対応付ける
 - [ ] 同じポートを複数のプロセスが使う場合や、権限不足で詳細を取得できない場合を区別する
 - [ ] 終了操作の直前に対象を再確認し、プロセスが入れ替わっていたら中止する
+
+## 設計と実装タスク
+
+[要件定義](docs/requirements.md) · [詳細設計](docs/design.md) · [Issue 一覧](https://github.com/AI1411/portly/issues)
+
+P0 は初版、P1 は後続の拡張です。
+
+<a name="tasks"></a>
+
+| 優先度 | 要件 | タスク | 先行要件 |
+| --- | --- | --- | --- |
+| P0 | [R01](docs/requirements.md#r01) | [#1 Linux の TCP 待受情報を収集する](https://github.com/AI1411/portly/issues/1) | なし |
+| P0 | [R02](docs/requirements.md#r02) | [#2 ソケットと PID を照合して一覧と who を実装する](https://github.com/AI1411/portly/issues/2) | R01 |
+| P0 | [R03](docs/requirements.md#r03) | [#3 free で空きポートの候補を返す](https://github.com/AI1411/portly/issues/3) | R01 |
+| P1 | [R04](docs/requirements.md#r04) | [#4 watch で待受状態の変化を表示する](https://github.com/AI1411/portly/issues/4) | R02 |
+| P1 | [R05](docs/requirements.md#r05) | [#5 kill の確認と対象の再検証を実装する](https://github.com/AI1411/portly/issues/5) | R02 |
