@@ -1,5 +1,5 @@
 Package {
     name: "portly"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["matches","age"] }
+    ffi: Ffi { symbols: ["matches"] }
 }

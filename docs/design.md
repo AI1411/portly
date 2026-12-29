@@ -4,7 +4,7 @@
 
 ## 実装方針
 
-[Blood](https://github.com/anomalyco/blood) を使用する。初版の検証環境は Linux x86-64 を想定する。以下の型名と処理名は設計上の仮称で、Blood の既存 API を示すものではない。
+[Blood](https://github.com/anomalyco/blood) を使用する。対象は Apple Silicon 搭載の macOS 15 以降。以下の型名と処理名は設計上の仮称で、Blood の既存 API を示すものではない。
 
 ## データの流れ
 
@@ -13,8 +13,8 @@
 ## 主要データ
 
 ```text
-Listener(family, address, port, inode)
-Owner(pid, uid, startTicks, name)
+Listener(family, address, port, PID)
+Owner(pid, uid, startTime, name)
 Row(listener, owner?, uptime?)
 Selection(row, confirmed)
 ```
@@ -29,9 +29,9 @@ Selection(row, confirmed)
 
 ### R01
 
-**Linux の TCP 待受情報を収集する**　先行要件　なし
+**macOS の TCP 待受情報を収集する**　先行要件　なし
 
-/proc/net/tcp と tcp6 を読み、LISTEN の行からアドレス、ポート、inode を復元する。IPv6 非対応と読取拒否を区別し、不正な行には診断を付ける。
+macOS 付属の `lsof -nP -iTCP -sTCP:LISTEN -Fpcun` から PID、所有者、プロセス名、アドレスとポートを取得する。
 
 [受け入れテストの条件](requirements.md#r01)
 
@@ -39,7 +39,7 @@ Selection(row, confirmed)
 
 **ソケットと PID を照合して一覧と who を実装する**　先行要件　R01
 
-/proc 配下の fd リンクを inode で索引化し、comm、開始 tick、稼働時間を結ぶ。同じ PID の重複 fd をまとめ、ポート、アドレス、PID 順に並べる。who は完全一致で絞る。
+同じ待受と PID の重複を除き、ps から UID、開始日時、稼働時間を取得する。
 
 [受け入れテストの条件](requirements.md#r02)
 
@@ -55,7 +55,7 @@ Selection(row, confirmed)
 
 **watch で待受状態の変化を表示する**　先行要件　R02
 
-1 秒ごとに同じ一覧取得処理を実行し、アドレス、ポート、inode と所有者の変化を検出する。取得失敗時は前回値を維持し、割り込みでタイマーを解放する。
+1 秒ごとに同じ一覧取得処理を実行し、アドレス、ポート、PID と所有者の変化を検出する。取得失敗時は前回値を維持し、割り込みでタイマーを解放する。
 
 [受け入れテストの条件](requirements.md#r04)
 
@@ -63,7 +63,7 @@ Selection(row, confirmed)
 
 **kill の確認と対象の再検証を実装する**　先行要件　R02
 
-所有者が一意で自 UID の場合だけ対象を表示する。PID 1 と自プロセスを除く。端末で PID の再入力を求め、pidfd を取得して開始時刻と待受を再照合し、同じ対象にだけ SIGTERM を送る。未対応環境では拒否する。
+所有者が一意で自 UID の場合だけ対象を表示する。PID 1 と自プロセスを除く。端末で PID の再入力を求め、所有者、開始時刻と待受を再照合し、同じ対象にだけ SIGTERM を送る。未対応環境では拒否する。
 
 [受け入れテストの条件](requirements.md#r05)
 

@@ -1,14 +1,11 @@
 namespace portly
 
 @export("matches")
-pub fn matches(state:u64,port:u64,wanted:u64)->u64 {
-    if state==10 && port>0 && port<=65535 && (wanted==0 || wanted==port) {1} else {0}
+pub fn matches(port:u64, wanted:u64)->u64 {
+    if port>0 && port<=65535 && (wanted==0 || wanted==port) {1} else {0}
 }
-@export("age")
-pub fn age(now:u64,start:u64,hz:u64)->u64 {
-    if hz==0 || start/hz>now {0} else {now-start/hz}
-}
-test "select listeners" {
-    assert matches(10,3000,3000)==1 && matches(1,3000,0)==0
-    assert matches(10,3001,3000)==0 && age(30,1500,100)==15
+
+test "select listening ports" {
+    assert matches(3000,3000)==1 && matches(3000,0)==1
+    assert matches(3001,3000)==0 && matches(65536,0)==0
 }

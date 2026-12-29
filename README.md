@@ -2,14 +2,27 @@
 
 開発サーバーの起動時に「ポートが使用中」と表示されたら、そのポートで待ち受けているローカルプロセスを調べます。
 
-## ビルドと実行
+## インストール
 
-Linux x86-64、Blood 0.0.26、Clang 16 以上、Python 3.11 以上、Make、Git を使用します。Blood の共有ライブラリを Python 標準ライブラリから呼び出します。初回とソース変更時はリポジトリ直下で以下を実行してください。
+Apple Silicon 搭載の macOS 15 以降に対応しています。ビルドには Xcode Command Line Tools が必要です。
+
+```sh
+brew install ai1411/tap/portly
+brew test ai1411/tap/portly
+```
+
+Homebrew が Python 3.13 を管理し、Blood 0.0.26 はビルド時だけ使用します。標準の `lsof` と `ps` を使用します。表示できるのは実行ユーザーから見える待受だけです。
+
+<details>
+<summary>ソースから開発する場合</summary>
+
+Blood 0.0.26 と Python 3.13 を用意し、リポジトリ直下で実行します。
 
 ```sh
 make check
-./portly free
 ```
+
+</details>
 
 ## 拡張機能
 
@@ -55,7 +68,7 @@ P0 は初版、P1 は追加機能です。
 
 | 優先度 | 要件 | タスク | 先行要件 |
 | --- | --- | --- | --- |
-| P0 | [R01](docs/requirements.md#r01) | [#1 Linux の TCP 待受情報を収集する](https://github.com/AI1411/portly/issues/1) | なし |
+| P0 | [R01](docs/requirements.md#r01) | [#1 macOS の TCP 待受情報を収集する](https://github.com/AI1411/portly/issues/1) | なし |
 | P0 | [R02](docs/requirements.md#r02) | [#2 ソケットと PID を照合して一覧と who を実装する](https://github.com/AI1411/portly/issues/2) | R01 |
 | P0 | [R03](docs/requirements.md#r03) | [#3 free で空きポートの候補を返す](https://github.com/AI1411/portly/issues/3) | R01 |
 | P1 | [R04](docs/requirements.md#r04) | [#4 watch で待受状態の変化を表示する](https://github.com/AI1411/portly/issues/4) | R02 |
