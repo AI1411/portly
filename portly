@@ -90,13 +90,22 @@ def snapshot():
     return set(listeners(0))
 
 
-def watch():
+def watch(wanted=None):
     import time
 
     previous = set()
+    initial = True
     while True:
         try:
-            current = snapshot()
+            current = {row for row in snapshot() if wanted is None or row[0] == wanted}
+            if initial and not current:
+                print(
+                    time.strftime("%H:%M:%S"),
+                    wanted or "All ports",
+                    "no visible listeners",
+                    flush=True,
+                )
+            initial = False
             for marker, changes in [
                 ("-", previous - current),
                 ("+", current - previous),
@@ -104,6 +113,7 @@ def watch():
                 for port, addr, pid, uid, name in sorted(changes):
                     print(
                         marker,
+                        time.strftime("%H:%M:%S"),
                         addr,
                         port,
                         pid if pid > 0 else "unknown",
@@ -118,14 +128,24 @@ def watch():
 
 def target(port):
     rows = listeners(port)
-    if len({row[2] for row in rows}) != 1:
-        return None
+
+    def refuse(reason):
+        print(f"{reason}. Recheck: portly who {port}", file=sys.stderr)
+
+    if not rows:
+        return refuse("No visible listener")
+    if len({r[2] for r in rows}) != 1:
+        return refuse("Multiple PIDs")
     _, _, pid, uid, name = rows[0]
-    if pid <= 1 or pid == os.getpid() or any(r[3] != os.getuid() for r in rows):
-        return None
+    if pid < 1 or any(r[3] < 0 for r in rows):
+        return refuse("Unknown owner")
+    if pid == 1 or pid == os.getpid():
+        return refuse("Protected PID")
+    if any(r[3] != os.getuid() for r in rows):
+        return refuse("Different user")
     info = metadata(pid)
     if not info or info[0] != uid:
-        return None
+        return refuse("Cannot verify owner")
     return pid, info[1], rows, name
 
 
@@ -135,7 +155,6 @@ def terminate(port):
         return 3
     selection = target(port)
     if not selection:
-        print("No unique owned listener", file=sys.stderr)
         return 1
     pid, _, _, name = selection
     try:
@@ -145,6 +164,7 @@ def terminate(port):
     if reply != str(pid):
         return 1
     if target(port) != selection:
+        print(f"Target changed. Recheck: portly who {port}", file=sys.stderr)
         return 3
     os.kill(pid, signal.SIGTERM)
     return 0
@@ -153,28 +173,55 @@ def terminate(port):
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("free")
-    sub.add_parser("watch")
+    p.add_argument("--name")
+    sub.add_parser("free").add_argument(
+        "--range", help="3000-3010 (candidate is not reserved)"
+    )
+    sub.add_parser("watch").add_argument("--port", type=int)
     sub.add_parser("kill").add_argument("port", type=int)
     sub.add_parser("who").add_argument("port", type=int)
     a = p.parse_args()
-    if a.cmd in ("who", "kill") and not 1 <= a.port <= 65535:
+    if getattr(a, "port", None) is not None and not 1 <= a.port <= 65535:
         p.error("invalid port")
     try:
         if a.cmd == "free":
+            if a.range is not None:
+                try:
+                    lo, hi = map(int, a.range.split("-"))
+                except ValueError:
+                    p.error("use --range 3000-3010")
+                if not 1 <= lo <= hi <= 65535:
+                    p.error("invalid range")
+                for candidate in range(lo, hi + 1):
+                    with socket.socket() as sock:
+                        try:
+                            sock.bind(("127.0.0.1", candidate))
+                        except OSError:
+                            continue
+                        print(candidate)
+                        return 0
+                print("No available candidate", file=sys.stderr)
+                return 1
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 print(s.getsockname()[1])
                 return
         if a.cmd == "watch":
             try:
-                return watch()
+                return watch(a.port)
             except KeyboardInterrupt:
                 return 0
         if a.cmd == "kill":
             return terminate(a.port)
         rows = listeners(getattr(a, "port", 0))
+        if a.name:
+            rows = [r for r in rows if a.name.casefold() in r[4].casefold()]
         if not rows:
+            print(
+                "No visible TCP listener for",
+                safe(a.name or getattr(a, "port", "current user")),
+                file=sys.stderr,
+            )
             return 1
         print("PORT ADDRESS PID NAME UPTIME")
         for port, addr, pid, uid, name in rows:

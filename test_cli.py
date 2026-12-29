@@ -86,3 +86,22 @@ with tempfile.TemporaryDirectory() as d:
         assert mod["terminate"](3000) == 0
         send.assert_called_once()
 print("CLI checks passed")
+
+with tempfile.TemporaryDirectory() as d:
+    os.chdir(d)
+    run("free", "--range", "10-1", code=2)
+    assert "No visible" in run("--name", "no-such-xyz-987", code=1)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port = str(sock.getsockname()[1])
+        span = port + "-" + port
+        run("free", "--range", span, code=1)
+    assert run("free", "--range", span).strip() == port
+    assert port in run("who", port, code=1)
+    run("watch", "--port", "0", code=2)
+    with (
+        patch.dict(mod["target"].__globals__, listeners=lambda port: []),
+        patch("builtins.print") as log,
+    ):
+        assert mod["target"](1234) is None and "who 1234" in log.call_args.args[0]
