@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+import ctypes
+import os
+import sys
+from pathlib import Path
+
+lib = ctypes.CDLL(str(Path(__file__).resolve().with_name("core.so")))
+
+
+def bind(name, *types):
+    f = getattr(lib, name)
+    f.restype = ctypes.c_uint64
+    f.argtypes = types
+    return f
+
+
+U = ctypes.c_uint64
+S = ctypes.c_char_p
+
+
+def safe(s):
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(s))
+
+
+import argparse
+import collections
+import socket
+
+matches = bind("matches", U, U, U)
+age = bind("age", U, U, U)
+
+
+def listeners(root, port):
+    rows = []
+    sources = 0
+    for file, family in [("tcp", socket.AF_INET), ("tcp6", socket.AF_INET6)]:
+        try:
+            lines = (root / "net" / file).read_text().splitlines()[1:]
+        except OSError as e:
+            if file != "tcp6" or not isinstance(e, FileNotFoundError):
+                print(safe(e), file=sys.stderr)
+            continue
+        sources += 1
+        for line in lines:
+            try:
+                cols = line.split()
+                addr, number = cols[1].split(":")
+                num = int(number, 16)
+                if not matches(int(cols[3], 16), num, port):
+                    continue
+                raw = b"".join(
+                    int(addr[i : i + 8], 16).to_bytes(4, sys.byteorder)
+                    for i in range(0, len(addr), 8)
+                )
+                rows.append((num, socket.inet_ntop(family, raw), int(cols[9])))
+            except (IndexError, ValueError, OSError):
+                print("Invalid listener row", file=sys.stderr)
+    if not sources:
+        raise OSError("cannot read TCP tables")
+    return sorted(rows)
+
+
+def owners(root):
+    result = collections.defaultdict(dict)
+    now = int(float((root / "uptime").read_text().split()[0]))
+    for p in root.glob("[0-9]*"):
+        try:
+            start = int((p / "stat").read_text().rsplit(")", 1)[1].split()[19])
+            name = (p / "comm").read_text(errors="replace").rstrip()
+            for f in (p / "fd").iterdir():
+                try:
+                    v = os.readlink(f)
+                except OSError:
+                    continue
+                if v.startswith("socket:["):
+                    result[int(v[8:-1])][int(p.name)] = (
+                        safe(name),
+                        age(now, start, os.sysconf("SC_CLK_TCK")),
+                    )
+        except (OSError, ValueError, IndexError):
+            continue
+    return result
+
+
+def main():
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd")
+    sub.add_parser("free")
+    sub.add_parser("who").add_argument("port", type=int)
+    a = p.parse_args()
+    if a.cmd == "who" and not 1 <= a.port <= 65535:
+        p.error("invalid port")
+    try:
+        if a.cmd == "free":
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                print(s.getsockname()[1])
+                return
+        root = Path("/proc")
+        rows = listeners(root, getattr(a, "port", 0))
+        if not rows:
+            return 1
+        by = owners(root)
+        print("PORT ADDRESS PID NAME UPTIME")
+        for port, addr, inode in rows:
+            for pid, (name, t) in sorted(
+                (by[inode] or {"unknown": ("unknown", "?")}).items()
+            ):
+                print(port, addr, pid, name, f"{t}s")
+    except OSError as e:
+        print(safe(e), file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except OSError as e:
+        print(safe(e), file=sys.stderr)
+        sys.exit(1)
