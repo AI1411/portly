@@ -80,13 +80,91 @@ def owners(root):
     return result
 
 
+def snapshot(root):
+    rows = listeners(root, 0)
+    by = owners(root)
+    return {
+        (port, addr, inode, pid)
+        for port, addr, inode in rows
+        for pid in by[inode] or [0]
+    }
+
+
+def watch(root):
+    import time
+
+    previous = set()
+    while True:
+        try:
+            current = snapshot(root)
+            for marker, changes in [
+                ("-", previous - current),
+                ("+", current - previous),
+            ]:
+                for port, addr, inode, pid in sorted(changes):
+                    print(marker, addr, port, inode, pid or "unknown", flush=True)
+            previous = current
+        except OSError as e:
+            print(safe(e), file=sys.stderr)
+        time.sleep(1)
+
+
+def target(root, port):
+    rows = listeners(root, port)
+    if not rows:
+        return None
+    by = owners(root)
+    candidates = [set(by[i]) for _, _, i in rows]
+    if any(len(pids) != 1 for pids in candidates) or len(set.union(*candidates)) != 1:
+        return None
+    pid = next(iter(candidates[0]))
+    folder = root / str(pid)
+    if pid <= 1 or pid == os.getpid() or folder.stat().st_uid != os.getuid():
+        return None
+    start = (folder / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    return pid, start, rows, by[rows[0][2]][pid][0]
+
+
+def terminate(root, port):
+    import signal
+
+    if (
+        not sys.stdin.isatty()
+        or not hasattr(os, "pidfd_open")
+        or not hasattr(signal, "pidfd_send_signal")
+    ):
+        print("Interactive terminal and pidfd required", file=sys.stderr)
+        return 3
+    selection = target(root, port)
+    if not selection:
+        print("No unique owned listener", file=sys.stderr)
+        return 1
+    pid, _, _, name = selection
+    try:
+        reply = input(f"TCP {port}: {name} ({pid}). Enter PID to send SIGTERM: ")
+    except (EOFError, KeyboardInterrupt):
+        return 1
+    if reply != str(pid):
+        return 1
+    fd = os.pidfd_open(pid)
+    try:
+        if target(root, port) != selection:
+            return 3
+        signal.pidfd_send_signal(fd, signal.SIGTERM)
+        return 0
+    finally:
+        os.close(fd)
+
+
 def main():
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("free")
+    sub.add_parser("watch")
+    sub.add_parser("kill").add_argument("port", type=int)
     sub.add_parser("who").add_argument("port", type=int)
     a = p.parse_args()
-    if a.cmd == "who" and not 1 <= a.port <= 65535:
+    if a.cmd in ("who", "kill") and not 1 <= a.port <= 65535:
         p.error("invalid port")
     try:
         if a.cmd == "free":
@@ -95,6 +173,13 @@ def main():
                 print(s.getsockname()[1])
                 return
         root = Path("/proc")
+        if a.cmd == "watch":
+            try:
+                return watch(root)
+            except KeyboardInterrupt:
+                return 0
+        if a.cmd == "kill":
+            return terminate(root, a.port)
         rows = listeners(root, getattr(a, "port", 0))
         if not rows:
             return 1

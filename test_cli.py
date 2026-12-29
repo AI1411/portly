@@ -51,4 +51,47 @@ with tempfile.TemporaryDirectory() as d:
         (folder / "stat").write_text("1 (node) S " + "0 " * 19)
         (folder / "comm").write_text("node")
     assert set(mod["owners"](root)[123]) == {123, 124}
+    from unittest.mock import Mock, patch
+
+    assert mod["target"](root, 3000) is None
+    run("kill", "3000", stdin=sp.DEVNULL, code=3)
+    with (
+        patch("time.sleep", side_effect=[None, None, None, KeyboardInterrupt]),
+        patch.dict(
+            mod["watch"].__globals__,
+            snapshot=Mock(
+                side_effect=[{(1, "ip", 2, 3)}, OSError(), {(1, "ip", 2, 3)}, set()]
+            ),
+        ),
+        patch("builtins.print") as log,
+    ):
+        try:
+            mod["watch"](root)
+        except KeyboardInterrupt:
+            pass
+        assert [c.args[0] for c in log.call_args_list if c.args[0] in ["+", "-"]] == [
+            "+",
+            "-",
+        ]
+    with (
+        patch("sys.stdin.isatty", return_value=True),
+        patch("builtins.input", return_value="123"),
+        patch("os.pidfd_open", return_value=42),
+        patch("os.close"),
+        patch("signal.pidfd_send_signal") as send,
+        patch.dict(
+            mod["terminate"].__globals__,
+            target=Mock(
+                side_effect=[
+                    (123, 1, [], "test"),
+                    None,
+                    (123, 1, [], "test"),
+                    (123, 1, [], "test"),
+                ]
+            ),
+        ),
+    ):
+        assert mod["terminate"](root, 3000) == 3 and not send.called
+        assert mod["terminate"](root, 3000) == 0
+        send.assert_called_once()
 print("CLI checks passed")
